@@ -29,8 +29,10 @@ export type SyncEngineStatus = "idle" | "syncing" | "error";
 export interface SyncEngineState {
   status: SyncEngineStatus;
   pendingOps: number;
+  failedOps: number;
   conflicts: number;
   lastError: string | null;
+  sessionExpired: boolean;
   lastRunAt: string | null;
   configured: boolean;
 }
@@ -40,8 +42,10 @@ const BOOTSTRAP_BUSINESS_KEY = "__bootstrap__";
 let state: SyncEngineState = {
   status: "idle",
   pendingOps: 0,
+  failedOps: 0,
   conflicts: 0,
   lastError: null,
+  sessionExpired: false,
   lastRunAt: null,
   configured: false
 };
@@ -64,8 +68,9 @@ export function subscribeSyncEngine(listener: () => void): () => void {
 
 async function refreshCounts(): Promise<void> {
   const db = getDB();
-  const pendingOps = await db.outbox
-    .filter((item) => item.status !== "failed" || item.attempts < 12)
+  const pendingOps = await db.outbox.count();
+  const failedOps = await db.outbox
+    .filter((item) => item.status === "failed")
     .count();
   let conflicts = 0;
   for (const table of [
@@ -82,7 +87,7 @@ async function refreshCounts(): Promise<void> {
       .filter((row: SyncFields) => row.syncStatus === "conflict")
       .count();
   }
-  setState({ pendingOps, conflicts });
+  setState({ pendingOps, conflicts, failedOps });
 }
 
 const ENTITY_OPS: OutboxOpType[] = [
@@ -327,6 +332,16 @@ async function pushOutbox(
 ): Promise<void> {
   if (!businessId) return;
   const db = getDB();
+  const stuck = await db.outbox
+    .where("businessId")
+    .equals(businessId)
+    .filter((item) => item.status === "syncing")
+    .toArray();
+  if (stuck.length > 0) {
+    await Promise.all(
+      stuck.map((item) => db.outbox.update(item.id, { status: "pending" }))
+    );
+  }
   const all = await db.outbox
     .where("businessId")
     .equals(businessId)
@@ -396,6 +411,9 @@ async function pushOutbox(
         if (body?.error) message = body.error;
       } catch {
         void 0;
+      }
+      if (response.status === 401) {
+        setState({ sessionExpired: true, lastError: message });
       }
       for (const item of batch) {
         await db.outbox.update(item.id, {
@@ -629,7 +647,7 @@ export async function syncBusiness(businessId: string | null): Promise<void> {
   }
 
   syncing = true;
-  setState({ status: "syncing", configured: true, lastError: null });
+  setState({ status: "syncing", configured: true, lastError: null, sessionExpired: false });
   try {
     const deviceId = await getOrCreateDeviceId(
       businessId ?? BOOTSTRAP_BUSINESS_KEY

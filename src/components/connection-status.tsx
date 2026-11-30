@@ -51,21 +51,35 @@ export function ConnectionStatus() {
   const online = state === "online";
   const showPending = sync.pendingOps > 0;
   const syncingNow = sync.status === "syncing" && online;
+  const blocked =
+    sync.failedOps > 0 || (sync.sessionExpired && sync.pendingOps > 0);
+
+  const retry = () => businessId && void syncBusiness(businessId);
 
   return (
     <div className="flex items-center gap-1.5">
       {showPending && (
         <button
           type="button"
-          onClick={() => businessId && void syncBusiness(businessId)}
+          onClick={retry}
           className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium ${
-            sync.conflicts > 0
+            blocked
               ? "border-danger/40 bg-danger/10 text-danger"
-              : "border-primary-200 bg-primary-50 text-primary-700"
+              : sync.conflicts > 0
+                ? "border-danger/40 bg-danger/10 text-danger"
+                : "border-primary-200 bg-primary-50 text-primary-700"
           }`}
-          title={sync.lastError ?? "انقر للمزامنة الآن"}
+          title={
+            blocked
+              ? `${sync.lastError ?? "تعذر المزامنة"} — انقر لإعادة المحاولة`
+              : sync.conflicts > 0
+                ? sync.lastError ?? "تعارضات — انقر للمزامنة الآن"
+                : "انقر للمزامنة الآن"
+          }
         >
-          {sync.conflicts > 0 ? (
+          {blocked ? (
+            <TriangleAlert className="h-3.5 w-3.5" aria-hidden />
+          ) : sync.conflicts > 0 ? (
             <TriangleAlert className="h-3.5 w-3.5" aria-hidden />
           ) : (
             <RefreshCw
@@ -73,7 +87,11 @@ export function ConnectionStatus() {
               aria-hidden
             />
           )}
-          {sync.conflicts > 0 ? "تعارضات" : `${sync.pendingOps} بانتظار المزامنة`}
+          {blocked
+            ? "تعذر المزامنة"
+            : sync.conflicts > 0
+              ? "تعارضات"
+              : `${sync.pendingOps} بانتظار المزامنة`}
         </button>
       )}
       {online && !sync.configured && !showPending && (
