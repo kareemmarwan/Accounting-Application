@@ -26,9 +26,20 @@ export interface AdminRequestRow {
   requesterName: string;
 }
 
+export interface AdminUserRow {
+  id: string;
+  email: string;
+  fullName: string;
+  ownedBusinesses: number;
+  memberships: number;
+  isPlatformAdmin: boolean;
+  createdAt: string;
+}
+
 export interface AdminOverview {
   businesses: AdminBusinessRow[];
   requests: AdminRequestRow[];
+  users: AdminUserRow[];
 }
 
 export type AdminOverviewResult =
@@ -64,6 +75,7 @@ interface BusinessRow {
   subscription_status: string | null;
   trial_ends_at: string | null;
   created_at: string;
+  deleted_at: string | null;
 }
 
 interface MemberRow {
@@ -102,7 +114,7 @@ export async function fetchAdminOverview(): Promise<AdminOverviewResult> {
       admin
         .from("businesses")
         .select(
-          "id, name, owner_id, plan, subscription_status, trial_ends_at, created_at"
+          "id, name, owner_id, plan, subscription_status, trial_ends_at, created_at, deleted_at"
         )
         .order("created_at", { ascending: false }),
       admin.from("business_members").select("business_id, user_id, status"),
@@ -178,5 +190,40 @@ export async function fetchAdminOverview(): Promise<AdminOverviewResult> {
         nameById.get(sub.requested_by) ?? emailById.get(sub.requested_by) ?? ""
     }));
 
-  return { ok: true, overview: { businesses: rows, requests } };
+  const ownedByUser = new Map<string, number>();
+  for (const row of businesses) {
+    if (row.deleted_at) continue;
+    ownedByUser.set(row.owner_id, (ownedByUser.get(row.owner_id) ?? 0) + 1);
+  }
+
+  const memberOfByUser = new Map<string, number>();
+  for (const member of members) {
+    if (member.status !== "active" && member.status !== "invited") continue;
+    memberOfByUser.set(
+      member.user_id,
+      (memberOfByUser.get(member.user_id) ?? 0) + 1
+    );
+  }
+
+  const platformAdminIds = new Set<string>();
+  const adminsRes = await admin.from("platform_admins").select("user_id");
+  if (!adminsRes.error) {
+    for (const row of (adminsRes.data ?? []) as Array<{ user_id: string }>) {
+      platformAdminIds.add(row.user_id);
+    }
+  }
+
+  const users: AdminUserRow[] = usersRes.data.users
+    .map((authUser) => ({
+      id: authUser.id,
+      email: authUser.email ?? "",
+      fullName: nameById.get(authUser.id) ?? "",
+      ownedBusinesses: ownedByUser.get(authUser.id) ?? 0,
+      memberships: memberOfByUser.get(authUser.id) ?? 0,
+      isPlatformAdmin: platformAdminIds.has(authUser.id),
+      createdAt: authUser.created_at ?? ""
+    }))
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+
+  return { ok: true, overview: { businesses: rows, requests, users } };
 }

@@ -43,6 +43,32 @@ const cancelSchema = z.object({
   businessId: z.string().uuid("معرّف مشروع غير صالح")
 });
 
+const deleteBusinessSchema = z.object({
+  businessId: z.string().uuid("معرّف مشروع غير صالح"),
+  confirmName: z.string().trim().min(1, "اكتب اسم المشروع للتأكيد")
+});
+
+const deleteUserSchema = z.object({
+  userId: z.string().uuid("معرّف مستخدم غير صالح"),
+  confirmEmail: z.string().trim().min(3, "اكتب بريد المستخدم للتأكيد")
+});
+
+function mapDeleteError(message: string): string {
+  if (/FORBIDDEN/i.test(message)) return "هذه العملية لمسؤول المنصة فقط";
+  if (/NOT_FOUND/i.test(message)) return "غير موجود — حدّث الصفحة وأعد المحاولة";
+  if (/CONFIRM/i.test(message)) return "التأكيد غير مطابق — اكتب الاسم بدقة";
+  if (/HAS_BUSINESSES/i.test(message)) {
+    const match = /يملك (\d+) مشروعا/.exec(message);
+    return match
+      ? `${match[0]} — احذف مشاريعه من القائمة أولاً`
+      : "يملك مشاريع — احذف مشاريعه من القائمة أولاً";
+  }
+  if (/[\u0600-\u06FF]/.test(message)) {
+    return message.replace(/^error:\s*/i, "").trim();
+  }
+  return `تعذر التنفيذ: ${message.slice(0, 160)}`;
+}
+
 export type AdminActionResult = { ok: boolean; error?: string };
 
 interface AdminContext {
@@ -270,6 +296,68 @@ export async function adminCancelSubscription(
     .in("status", ["active", "requested"]);
   if (subsError) {
     return { ok: false, error: dbError("تعذر تحديث سجل الاشتراكات", subsError) };
+  }
+
+  revalidatePath("/admin");
+  return { ok: true };
+}
+
+export async function adminDeleteBusiness(
+  input: z.input<typeof deleteBusinessSchema>
+): Promise<AdminActionResult> {
+  const parsed = deleteBusinessSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "بيانات غير صالحة" };
+  }
+
+  const guard = await requireAdminContext();
+  if (!guard.ok) return { ok: false, error: guard.error };
+
+  const supabase = getSupabaseServerClient();
+  if (!supabase) {
+    return { ok: false, error: NOT_CONFIGURED_MESSAGE };
+  }
+
+  const { error } = await supabase.rpc("admin_delete_business", {
+    bid: parsed.data.businessId,
+    confirm_name: parsed.data.confirmName
+  });
+  if (error) {
+    return { ok: false, error: mapDeleteError(error.message) };
+  }
+
+  revalidatePath("/admin");
+  return { ok: true };
+}
+
+export async function adminDeleteUser(
+  input: z.input<typeof deleteUserSchema>
+): Promise<AdminActionResult> {
+  const parsed = deleteUserSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "بيانات غير صالحة" };
+  }
+
+  const guard = await requireAdminContext();
+  if (!guard.ok) return { ok: false, error: guard.error };
+  const { admin } = guard.ctx;
+
+  const supabase = getSupabaseServerClient();
+  if (!supabase) {
+    return { ok: false, error: NOT_CONFIGURED_MESSAGE };
+  }
+
+  const { error: prepareError } = await supabase.rpc("admin_prepare_user_delete", {
+    uid: parsed.data.userId,
+    confirm_email: parsed.data.confirmEmail
+  });
+  if (prepareError) {
+    return { ok: false, error: mapDeleteError(prepareError.message) };
+  }
+
+  const { error: deleteError } = await admin.auth.admin.deleteUser(parsed.data.userId);
+  if (deleteError) {
+    return { ok: false, error: `تعذر حذف الحساب: ${deleteError.message.slice(0, 140)}` };
   }
 
   revalidatePath("/admin");

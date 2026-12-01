@@ -1,14 +1,29 @@
 "use client";
 
 import { useState } from "react";
-import { Ban, CalendarPlus, Check, ShieldCheck, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Ban,
+  CalendarPlus,
+  Check,
+  ShieldCheck,
+  Trash2,
+  X
+} from "lucide-react";
 import {
   adminActivateSubscription,
   adminCancelSubscription,
+  adminDeleteBusiness,
+  adminDeleteUser,
   adminExtendTrial,
   adminRejectRequest
 } from "@/features/admin/server/actions";
-import type { AdminOverview } from "@/features/admin/services/admin-service";
+import type {
+  AdminBusinessRow,
+  AdminOverview,
+  AdminUserRow
+} from "@/features/admin/services/admin-service";
+import { Modal } from "@/components/ui/modal";
 import {
   computeEffectivePlan,
   isPaidPlanId,
@@ -58,6 +73,37 @@ export function AdminPageClient({ overview }: { overview: AdminOverview }) {
   const [busy, setBusy] = useState(false);
   const [planChoices, setPlanChoices] = useState<Record<string, string>>({});
   const [monthChoices, setMonthChoices] = useState<Record<string, string>>({});
+  const [businessToDelete, setBusinessToDelete] = useState<AdminBusinessRow | null>(null);
+  const [userToDelete, setUserToDelete] = useState<AdminUserRow | null>(null);
+  const [deleteConfirm, setDeleteConfirm] = useState("");
+  const [deleting, setDeleting] = useState(false);
+
+  const deleteConfirmMatches =
+    (businessToDelete !== null && deleteConfirm.trim() === businessToDelete.name) ||
+    (userToDelete !== null && deleteConfirm.trim() === userToDelete.email);
+
+  async function confirmDelete(): Promise<void> {
+    if (!businessToDelete && !userToDelete) return;
+    setDeleting(true);
+    const result = businessToDelete
+      ? await adminDeleteBusiness({
+          businessId: businessToDelete.id,
+          confirmName: deleteConfirm.trim()
+        })
+      : await adminDeleteUser({
+          userId: (userToDelete as AdminUserRow).id,
+          confirmEmail: deleteConfirm.trim()
+        });
+    setDeleting(false);
+    setBusinessToDelete(null);
+    setUserToDelete(null);
+    setDeleteConfirm("");
+    setFeedback(
+      result.ok
+        ? { type: "ok", text: "تم الحذف نهائياً" }
+        : { type: "err", text: result.error ?? "حدث خطأ غير متوقع" }
+    );
+  }
 
   const requestsByBusiness = new Map(
     overview.requests.map((request) => [request.businessId, request])
@@ -99,8 +145,8 @@ export function AdminPageClient({ overview }: { overview: AdminOverview }) {
         <div>
           <h1 className="text-lg font-bold">لوحة إدارة المنصة</h1>
           <p className="text-xs text-muted">
-            {overview.businesses.length} مشروع — {overview.requests.length} طلب
-            معلق
+            {overview.businesses.length} مشروع — {overview.users.length} مستخدم —{" "}
+            {overview.requests.length} طلب معلق
           </p>
         </div>
       </div>
@@ -332,11 +378,199 @@ export function AdminPageClient({ overview }: { overview: AdminOverview }) {
                   <Ban className="h-4 w-4" aria-hidden />
                   إيقاف الاشتراك
                 </button>
+                <button
+                  type="button"
+                  className="btn-outline text-danger"
+                  onClick={() => {
+                    setDeleteConfirm("");
+                    setBusinessToDelete(business);
+                  }}
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden />
+                  حذف المشروع نهائياً
+                </button>
               </div>
             </div>
           );
         })}
       </section>
+
+      <section className="space-y-3">
+        <h2 className="text-sm font-bold">المستخدمون المسجلون</h2>
+        {overview.users.length === 0 ? (
+          <p className="rounded-xl border border-border bg-surface p-3 text-xs text-muted">
+            لا يوجد مستخدمون
+          </p>
+        ) : (
+          overview.users.map((user) => (
+            <div
+              key={user.id}
+              className="card flex flex-wrap items-center justify-between gap-3 p-4"
+            >
+              <div>
+                <p className="text-sm font-bold" dir="ltr">
+                  {user.email || user.id}
+                </p>
+                <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
+                  {user.fullName && <span>{user.fullName}</span>}
+                  {user.isPlatformAdmin && (
+                    <span className="rounded-full border border-primary/40 bg-primary-50 px-2 py-0.5 text-[10px] font-bold text-primary-800">
+                      مسؤول المنصة
+                    </span>
+                  )}
+                  <span>
+                    يملك {user.ownedBusinesses} مشروع — عضو في{" "}
+                    {user.memberships} مشروع
+                  </span>
+                  <span>مسجل: {formatDate(user.createdAt)}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn-outline text-danger"
+                onClick={() => {
+                  setDeleteConfirm("");
+                  setUserToDelete(user);
+                }}
+              >
+                <Trash2 className="h-4 w-4" aria-hidden />
+                حذف الحساب نهائياً
+              </button>
+            </div>
+          ))
+        )}
+      </section>
+
+      <Modal
+        open={businessToDelete !== null}
+        onClose={() => setBusinessToDelete(null)}
+        label="تأكيد حذف المشروع"
+        size="sm"
+      >
+        {businessToDelete && (
+          <div className="space-y-4">
+            <div className="flex items-start gap-3">
+              <span className="rounded-xl bg-danger/10 p-2.5 text-danger">
+                <AlertTriangle className="h-5 w-5" aria-hidden />
+              </span>
+              <div>
+                <h3 className="text-sm font-bold">حذف المشروع نهائياً</h3>
+                <p className="mt-1 text-xs leading-relaxed text-muted">
+                  سيُحذف «{businessToDelete.name}» مع كل بياناته من الخادم
+                  للأبد: الأعضاء، الحسابات المالية، المنتجات، المبيعات،
+                  المشتريات، الديون، المصروفات، القيود والسجلات. لا يمكن
+                  التراجع ولا الاسترجاع.
+                </p>
+              </div>
+            </div>
+            <div>
+              <label className="text-xs font-medium" htmlFor="delete-confirm">
+                اكتب اسم المشروع للتأكيد:{" "}
+                <b className="text-foreground">{businessToDelete.name}</b>
+              </label>
+              <input
+                id="delete-confirm"
+                type="text"
+                className={`${inputClass} mt-2 w-full`}
+                value={deleteConfirm}
+                disabled={deleting}
+                onChange={(event) => setDeleteConfirm(event.target.value)}
+                autoComplete="off"
+              />
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={!deleteConfirmMatches || deleting}
+                className="btn-primary flex-1 text-danger"
+                onClick={() => void confirmDelete()}
+              >
+                <Trash2 className="h-4 w-4" aria-hidden />
+                {deleting ? "جارٍ الحذف..." : "حذف نهائي"}
+              </button>
+              <button
+                type="button"
+                className="btn-outline"
+                disabled={deleting}
+                onClick={() => setBusinessToDelete(null)}
+              >
+                إلغاء
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={userToDelete !== null}
+        onClose={() => setUserToDelete(null)}
+        label="تأكيد حذف الحساب"
+        size="sm"
+      >
+        {userToDelete && (
+          <div className="space-y-4">
+            <div className="flex items-start gap-3">
+              <span className="rounded-xl bg-danger/10 p-2.5 text-danger">
+                <AlertTriangle className="h-5 w-5" aria-hidden />
+              </span>
+              <div>
+                <h3 className="text-sm font-bold">حذف الحساب نهائياً</h3>
+                <p className="mt-1 text-xs leading-relaxed text-muted" dir="ltr">
+                  {userToDelete.email || userToDelete.id}
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-muted">
+                  سيُحذف الحساب وعضوياته من كل المشاريع للأبد ولا يمكن
+                  التراجع.{" "}
+                  {userToDelete.ownedBusinesses > 0
+                    ? `تنبيه: يملك ${userToDelete.ownedBusinesses} مشروع — احذف مشاريعه أولاً.`
+                    : "المستندات المسجلة باسمه ستنسب لصاحب المشروع."}
+                </p>
+              </div>
+            </div>
+            <div>
+              <label className="text-xs font-medium" htmlFor="delete-user-confirm">
+                اكتب بريد المستخدم للتأكيد:{" "}
+                <b className="text-foreground" dir="ltr">
+                  {userToDelete.email || userToDelete.id}
+                </b>
+              </label>
+              <input
+                id="delete-user-confirm"
+                type="text"
+                dir="ltr"
+                className={`${inputClass} mt-2 w-full`}
+                value={deleteConfirm}
+                disabled={deleting}
+                onChange={(event) => setDeleteConfirm(event.target.value)}
+                autoComplete="off"
+              />
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={
+                  !deleteConfirmMatches ||
+                  deleting ||
+                  userToDelete.ownedBusinesses > 0
+                }
+                className="btn-primary flex-1 text-danger"
+                onClick={() => void confirmDelete()}
+              >
+                <Trash2 className="h-4 w-4" aria-hidden />
+                {deleting ? "جارٍ الحذف..." : "حذف نهائي"}
+              </button>
+              <button
+                type="button"
+                className="btn-outline"
+                disabled={deleting}
+                onClick={() => setUserToDelete(null)}
+              >
+                إلغاء
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }
