@@ -9,10 +9,11 @@ import { NOT_CONFIGURED_MESSAGE } from "@/features/auth/services/auth-errors";
 import {
   getAdminServiceClient
 } from "@/features/admin/services/admin-service";
+import { invalidateServerCache } from "@/core/cache/server-memory";
 
-const planSchema = z.enum(["basic", "pro", "business"], {
-  errorMap: () => ({ message: "اختر خطة صحيحة" })
-});
+const planSchema = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9_-]{1,23}$/, "معرّف خطة غير صالح");
 
 const activateSchema = z.object({
   businessId: z.string().uuid("معرّف مشروع غير صالح"),
@@ -23,7 +24,18 @@ const activateSchema = z.object({
     .min(1, "أقل مدة شهر واحد")
     .max(36, "الحد الأقصى 36 شهراً"),
   requestId: z.string().uuid("معرّف طلب غير صالح").nullable().optional(),
-  notes: z.string().trim().max(200, "الملاحظة طويلة جداً").optional()
+  notes: z.string().trim().max(200, "الملاحظة طويلة جداً").optional(),
+  discountPercent: z
+    .number()
+    .int("نسبة الخصم غير صالحة")
+    .min(0, "الخصم لا يجوز أن يكون سالباً")
+    .max(100, "الحد الأقصى للخصم 100%")
+    .optional(),
+  monthlyPrice: z
+    .number()
+    .min(0, "السعر لا يجوز أن يكون سالباً")
+    .max(100000, "السعر كبير جداً")
+    .optional()
 });
 
 const rejectSchema = z.object({
@@ -126,7 +138,22 @@ export async function adminActivateSubscription(
   const guard = await requireAdminContext();
   if (!guard.ok) return { ok: false, error: guard.error };
   const { admin, userId } = guard.ctx;
-  const { businessId, plan, months, requestId, notes } = parsed.data;
+  const { businessId, plan, months, requestId, notes, discountPercent, monthlyPrice } = parsed.data;
+
+  const planRowRes = await admin
+    .from("plans")
+    .select("id, label, price_shekel, is_active")
+    .eq("id", plan)
+    .maybeSingle();
+  if (!planRowRes.error && !planRowRes.data) {
+    return { ok: false, error: "الخطة غير موجودة في الكتالوج" };
+  }
+  const basePrice = Number(planRowRes.data?.price_shekel ?? 0);
+  const discount = discountPercent ?? 0;
+  const finalMonthlyPrice =
+    monthlyPrice !== undefined
+      ? Math.round(monthlyPrice * 100) / 100
+      : Math.round(basePrice * (1 - discount / 100) * 100) / 100;
 
   const periodEnd = new Date();
   periodEnd.setMonth(periodEnd.getMonth() + months);
@@ -146,6 +173,12 @@ export async function adminActivateSubscription(
       return { ok: false, error: "هذا الطلب مُعالج سابقاً" };
     }
 
+    const discountNote =
+      discount > 0
+        ? ` — خصم ${discount}% (${finalMonthlyPrice}₪ شهرياً)`
+        : monthlyPrice !== undefined
+          ? ` — سعر مخصص ${finalMonthlyPrice}₪ شهرياً`
+          : "";
     const { error } = await admin
       .from("subscriptions")
       .update({
@@ -153,13 +186,22 @@ export async function adminActivateSubscription(
         status: "active",
         activated_at: nowIso,
         period_end: periodEndIso,
-        notes: notes ? `مفعّل من الإدارة: ${notes}` : "مفعّل من الإدارة"
+        base_price: basePrice,
+        monthly_price: finalMonthlyPrice,
+        discount_percent: discount,
+        notes: notes ? `مفعّل من الإدارة: ${notes}${discountNote}` : `مفعّل من الإدارة${discountNote}`
       })
       .eq("id", requestId);
     if (error) {
       return { ok: false, error: dbError("تعذر تفعيل الاشتراك", error) };
     }
   } else {
+    const discountNote =
+      discount > 0
+        ? ` — خصم ${discount}% (${finalMonthlyPrice}₪ شهرياً)`
+        : monthlyPrice !== undefined
+          ? ` — سعر مخصص ${finalMonthlyPrice}₪ شهرياً`
+          : "";
     const { error } = await admin.from("subscriptions").insert({
       business_id: businessId,
       plan,
@@ -167,7 +209,10 @@ export async function adminActivateSubscription(
       requested_by: userId,
       activated_at: nowIso,
       period_end: periodEndIso,
-      notes: notes ? `تفعيل مباشر من الإدارة: ${notes}` : "تفعيل مباشر من الإدارة"
+      base_price: basePrice,
+      monthly_price: finalMonthlyPrice,
+      discount_percent: discount,
+      notes: notes ? `تفعيل مباشر من الإدارة: ${notes}${discountNote}` : `تفعيل مباشر من الإدارة${discountNote}`
     });
     if (error) {
       return { ok: false, error: dbError("تعذر إنشاء الاشتراك", error) };
@@ -360,6 +405,111 @@ export async function adminDeleteUser(
     return { ok: false, error: `تعذر حذف الحساب: ${deleteError.message.slice(0, 140)}` };
   }
 
+  revalidatePath("/admin");
+  return { ok: true };
+}
+
+const upsertPlanSchema = z.object({
+  id: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9_-]{1,23}$/, "معرّف الخطة: حروف إنجليزية وأرقام (2-24)")
+    .optional(),
+  label: z.string().trim().min(2, "اسم الخطة مطلوب (حرفان على الأقل)").max(40, "الاسم طويل جداً"),
+  priceShekel: z
+    .number()
+    .min(0, "السعر لا يجوز أن يكون سالباً")
+    .max(100000, "السعر كبير جداً"),
+  maxMembers: z
+    .number()
+    .int("عدد الأعضاء غير صالح")
+    .min(1, "الحد الأدنى عضو واحد")
+    .max(200, "الحد الأقصى 200 عضو"),
+  trialDays: z
+    .number()
+    .int("أيام التجربة غير صالحة")
+    .min(0, "أيام التجربة لا تكون سالبة")
+    .max(365, "الحد الأقصى 365 يوماً"),
+  tagline: z.string().trim().max(120, "الوصف طويل جداً").optional(),
+  sortOrder: z.number().int().min(0).max(9999).optional(),
+  isActive: z.boolean().optional()
+});
+
+export async function adminUpsertPlan(
+  input: z.input<typeof upsertPlanSchema>
+): Promise<AdminActionResult> {
+  const parsed = upsertPlanSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "بيانات غير صالحة" };
+  }
+
+  const guard = await requireAdminContext();
+  if (!guard.ok) return { ok: false, error: guard.error };
+  const { admin } = guard.ctx;
+
+  const { id, label, priceShekel, maxMembers, trialDays, tagline, sortOrder, isActive } = parsed.data;
+  const row = {
+    label,
+    price_shekel: Math.round(priceShekel * 100) / 100,
+    max_members: maxMembers,
+    trial_days: trialDays,
+    tagline: tagline ?? "",
+    sort_order: sortOrder ?? 100,
+    is_active: isActive ?? true,
+    updated_at: new Date().toISOString()
+  };
+
+  if (id) {
+    const { data: existing } = await admin
+      .from("plans")
+      .select("id")
+      .eq("id", id)
+      .maybeSingle();
+    if (!existing) {
+      return { ok: false, error: "الخطة المراد تعديلها غير موجودة" };
+    }
+    const { error } = await admin.from("plans").update(row).eq("id", id);
+    if (error) {
+      return { ok: false, error: dbError("تعذر تعديل الخطة", error) };
+    }
+  } else {
+    const planId = `plan_${Date.now().toString(36)}`;
+    const { error } = await admin.from("plans").insert({ ...row, id: planId });
+    if (error) {
+      return { ok: false, error: dbError("تعذر إنشاء الخطة", error) };
+    }
+  }
+
+  invalidateServerCache();
+  revalidatePath("/admin");
+  return { ok: true };
+}
+
+const togglePlanSchema = z.object({
+  planId: z.string().regex(/^[a-z0-9][a-z0-9_-]{1,23}$/, "معرّف خطة غير صالح"),
+  isActive: z.boolean()
+});
+
+export async function adminTogglePlan(
+  input: z.input<typeof togglePlanSchema>
+): Promise<AdminActionResult> {
+  const parsed = togglePlanSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "بيانات غير صالحة" };
+  }
+
+  const guard = await requireAdminContext();
+  if (!guard.ok) return { ok: false, error: guard.error };
+  const { admin } = guard.ctx;
+
+  const { error } = await admin
+    .from("plans")
+    .update({ is_active: parsed.data.isActive, updated_at: new Date().toISOString() })
+    .eq("id", parsed.data.planId);
+  if (error) {
+    return { ok: false, error: dbError("تعذر تحديث حالة الخطة", error) };
+  }
+
+  invalidateServerCache();
   revalidatePath("/admin");
   return { ok: true };
 }

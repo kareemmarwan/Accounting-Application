@@ -5,15 +5,20 @@ import { getSupabaseServerClient } from "@/core/supabase/server";
 import { invalidateServerCache } from "@/core/cache/server-memory";
 import { getSessionUser } from "@/features/auth/server/session";
 import { NOT_CONFIGURED_MESSAGE } from "@/features/auth/services/auth-errors";
-import { computeEffectivePlan, maxMembersFor, PLANS } from "@/features/subscription/plans";
+import {
+  computeEffectivePlanWithCatalog,
+  maxMembersForId,
+  planLabelFor,
+  type PlanRecord
+} from "@/features/subscription/plans";
 
 const businessIdSchema = z.string().uuid("ظ…ط¹ط±ظ‘ظپ ظ…ط´ط±ظˆط¹ ط؛ظٹط± طµط§ظ„ط­");
 
 const requestSchema = z.object({
   businessId: businessIdSchema,
-  plan: z.enum(["basic", "pro", "business"], {
-    errorMap: () => ({ message: "ط§ط®طھط± ط®ط·ط© طµط­ظٹط­ط©" })
-  })
+  plan: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9_-]{1,23}$/, "ط§ط®طھط± ط®ط·ط© طµط­ظٹط­ط©")
 });
 
 const cancelSchema = z.object({
@@ -36,13 +41,18 @@ export interface SubscriptionOverview {
   configured: boolean;
   businessName: string;
   plan: string;
+  planLabel: string;
   subscriptionStatus: "trialing" | "active" | "past_due" | "canceled";
   trialEndsAt: string | null;
-  effectivePlan: keyof typeof PLANS;
+  effectivePlan: string;
   activeMembers: number;
   maxMembers: number;
   inTrial: boolean;
   trialDaysLeft: number;
+  agreedMonthlyPrice: number | null;
+  basePrice: number | null;
+  discountPercent: number;
+  plans: PlanRecord[];
   pendingRequest: {
     id: string;
     plan: string;
@@ -66,7 +76,7 @@ export async function getSubscriptionOverview(
   const supabase = getSupabaseServerClient();
   if (!supabase) return { ok: false, error: NOT_CONFIGURED_MESSAGE };
 
-  const [businessRes, capacityRes, requestsRes] = await Promise.all([
+  const [businessRes, capacityRes, requestsRes, activeSubRes, plansRes] = await Promise.all([
     supabase
       .from("businesses")
       .select("id, name, plan, subscription_status, trial_ends_at")
@@ -80,7 +90,19 @@ export async function getSubscriptionOverview(
       .eq("status", "requested")
       .order("requested_at", { ascending: false })
       .limit(1)
-      .maybeSingle()
+      .maybeSingle(),
+    supabase
+      .from("subscriptions")
+      .select("plan, base_price, monthly_price, discount_percent")
+      .eq("business_id", businessId)
+      .eq("status", "active")
+      .order("updated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    supabase
+      .from("plans")
+      .select("id, label, price_shekel, max_members, trial_days, tagline, is_active, sort_order")
+      .order("sort_order", { ascending: true })
   ]);
 
   if (businessRes.error || !businessRes.data) {
@@ -102,11 +124,38 @@ export async function getSubscriptionOverview(
     maxMembers = Number(capacity.max_members ?? 0);
   }
 
-  const effectivePlan = computeEffectivePlan(
+  const plans: PlanRecord[] = ((plansRes.data ?? []) as Array<Record<string, unknown>>).map(
+    (row) => ({
+      id: String(row.id),
+      label: String(row.label),
+      priceShekel: Number(row.price_shekel ?? 0),
+      maxMembers: Number(row.max_members ?? 1),
+      trialDays: Number(row.trial_days ?? 0),
+      tagline: String(row.tagline ?? ""),
+      isActive: Boolean(row.is_active),
+      sortOrder: Number(row.sort_order ?? 100)
+    })
+  );
+
+  const effectivePlan = computeEffectivePlanWithCatalog(
     business.plan ?? "free",
     subscriptionStatus,
-    trialEndsAt
+    trialEndsAt,
+    plans
   );
+
+  const activeSubRow = (activeSubRes.data ?? null) as
+    | Record<string, unknown>
+    | null;
+  const agreedMonthlyPrice =
+    activeSubRow && activeSubRow.monthly_price !== null && activeSubRow.monthly_price !== undefined
+      ? Number(activeSubRow.monthly_price)
+      : null;
+  const basePrice =
+    activeSubRow && activeSubRow.base_price !== null && activeSubRow.base_price !== undefined
+      ? Number(activeSubRow.base_price)
+      : null;
+  const discountPercent = Number(activeSubRow?.discount_percent ?? 0);
 
   const pendingRequestRow = requestsRes.data as
     | { id: string; plan: string; requested_at: string }
@@ -118,13 +167,18 @@ export async function getSubscriptionOverview(
       configured: true,
       businessName: business.name,
       plan: business.plan ?? "free",
+      planLabel: planLabelFor(business.plan ?? "free", plans),
       subscriptionStatus,
       trialEndsAt,
       effectivePlan,
       activeMembers,
-      maxMembers: maxMembers || maxMembersFor(effectivePlan),
+      maxMembers: maxMembers || maxMembersForId(effectivePlan, plans),
       inTrial: subscriptionStatus === "trialing" && trialDaysLeft > 0,
       trialDaysLeft,
+      agreedMonthlyPrice,
+      basePrice,
+      discountPercent,
+      plans,
       pendingRequest: pendingRequestRow
         ? {
             id: pendingRequestRow.id,
@@ -162,6 +216,16 @@ export async function requestSubscription(input: {
 
   if (!membership || membership.role !== "owner") {
     return { ok: false, error: "ظپظ‚ط· ظ…ط§ظ„ظƒ ط§ظ„ظ…ط´ط±ظˆط¹ ظٹظ…ظƒظ†ظ‡ ط·ظ„ط¨ طھط±ظ‚ظٹط© ط§ظ„ط®ط·ط©" };
+  }
+
+  const { data: planRow } = await supabase
+    .from("plans")
+    .select("id")
+    .eq("id", parsed.data.plan)
+    .eq("is_active", true)
+    .maybeSingle();
+  if (!planRow) {
+    return { ok: false, error: "ط§ظ„ط®ط·ط© ط§ظ„ظ…ط·ظ„ظˆط¨ط© ط؛ظٹط± ظ…طھط§ط­ط© ط­ط§ظ„ظٹط§ظ‹" };
   }
 
   const { data: existing } = await supabase

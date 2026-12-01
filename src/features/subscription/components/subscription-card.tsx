@@ -2,24 +2,12 @@
 
 import { useState } from "react";
 import { Check, Crown, Loader2, ShieldQuestion } from "lucide-react";
-import {
-  PLANS,
-  PAID_PLAN_IDS,
-  type PaidPlanId
-} from "@/features/subscription/plans";
+import { paidPlanCatalog } from "@/features/subscription/plans";
 import type { SubscriptionOverview } from "@/features/subscription/server/actions";
 import {
   cancelSubscriptionRequest,
   requestSubscription
 } from "@/features/subscription/server/actions";
-
-const PLAN_LABELS: Record<string, string> = {
-  free: "مجانية",
-  trial: "تجربة مجانية",
-  basic: "أساسية",
-  pro: "احترافية",
-  business: "متعددة المشاريع"
-};
 
 export function SubscriptionCard({
   businessId,
@@ -31,15 +19,17 @@ export function SubscriptionCard({
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [submitting, setSubmitting] = useState<string | null>(null);
 
-  async function handleRequest(plan: PaidPlanId) {
-    setSubmitting(plan);
+  const requestablePlans = paidPlanCatalog(overview.plans);
+
+  async function handleRequest(planId: string, planLabel: string) {
+    setSubmitting(planId);
     setMessage(null);
     try {
-      const result = await requestSubscription({ businessId, plan });
+      const result = await requestSubscription({ businessId, plan: planId });
       if (result.ok) {
         setMessage({
           tone: "ok",
-          text: `تم تسجيل طلب الاشتراك في الخطة ${PLANS[plan].label} — سيتم التفعيل بعد تأكيد الدفع مع فريق الاشتراكات، ويمكنك متابعة الحالة من هنا.`
+          text: `تم تسجيل طلب الاشتراك في الخطة ${planLabel} — سيتم التفعيل بعد تأكيد الدفع مع فريق الاشتراكات، ويمكنك متابعة الحالة من هنا.`
         });
         window.setTimeout(() => window.location.reload(), 1800);
       } else {
@@ -91,7 +81,15 @@ export function SubscriptionCard({
             <p className="text-xs text-muted">
               {overview.inTrial
                 ? `تجربة مجانية — متبقٍ ${overview.trialDaysLeft} يوم`
-                : `الخطة الحالية: ${PLAN_LABELS[overview.effectivePlan] ?? overview.effectivePlan}`}
+                : `الخطة الحالية: ${overview.planLabel}${
+                    overview.agreedMonthlyPrice !== null
+                      ? ` — ${overview.agreedMonthlyPrice}₪ شهرياً${
+                          overview.discountPercent > 0
+                            ? ` (خصم ${overview.discountPercent}%)`
+                            : ""
+                        }`
+                      : ""
+                  }`}
             </p>
           </div>
         </div>
@@ -118,8 +116,9 @@ export function SubscriptionCard({
           <p className="flex items-center gap-2 text-warning">
             <ShieldQuestion className="h-4 w-4" aria-hidden />
             طلب ترقية إلى خطة{" "}
-            {PLAN_LABELS[overview.pendingRequest.plan] ?? overview.pendingRequest.plan} قيد
-            المعالجة
+            {overview.plans.find((plan) => plan.id === overview.pendingRequest?.plan)?.label ??
+              overview.pendingRequest.plan}{" "}
+            قيد المعالجة
           </p>
           <button
             type="button"
@@ -145,12 +144,11 @@ export function SubscriptionCard({
       )}
 
       <div className="grid gap-3 sm:grid-cols-3">
-        {PAID_PLAN_IDS.map((planId) => {
-          const plan = PLANS[planId];
-          const isCurrent = overview.effectivePlan === planId && !overview.inTrial;
+        {requestablePlans.map((plan) => {
+          const isCurrent = overview.effectivePlan === plan.id && !overview.inTrial;
           return (
             <div
-              key={planId}
+              key={plan.id}
               className={`flex flex-col gap-2 rounded-xl border p-4 ${
                 isCurrent ? "border-primary bg-primary-50/40" : "border-border"
               }`}
@@ -171,7 +169,7 @@ export function SubscriptionCard({
               <p className="text-xs text-muted">{plan.tagline}</p>
               <button
                 type="button"
-                onClick={() => handleRequest(planId)}
+                onClick={() => handleRequest(plan.id, plan.label)}
                 disabled={
                   submitting !== null ||
                   isCurrent ||
@@ -181,7 +179,7 @@ export function SubscriptionCard({
                   isCurrent ? "btn-outline" : "btn-primary"
                 } !px-3 !py-2`}
               >
-                {submitting === planId ? (
+                {submitting === plan.id ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
                 ) : isCurrent ? (
                   "خطتك الحالية"

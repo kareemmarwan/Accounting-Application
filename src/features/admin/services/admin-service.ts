@@ -3,6 +3,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabaseConfig } from "@/core/supabase/env";
 import { getSupabaseServerClient } from "@/core/supabase/server";
 import { getSessionUser } from "@/features/auth/server/session";
+import {
+  type PlanRecord
+} from "@/features/subscription/plans";
 
 export interface AdminBusinessRow {
   id: string;
@@ -36,10 +39,40 @@ export interface AdminUserRow {
   createdAt: string;
 }
 
+export interface AdminActiveSubscription {
+  plan: string;
+  monthlyPrice: number | null;
+  basePrice: number | null;
+  discountPercent: number;
+  periodEnd: string | null;
+}
+
 export interface AdminOverview {
   businesses: AdminBusinessRow[];
   requests: AdminRequestRow[];
   users: AdminUserRow[];
+  plans: PlanRecord[];
+  activeSubscriptions: Record<string, AdminActiveSubscription>;
+}
+
+export async function fetchPlanCatalog(): Promise<PlanRecord[]> {
+  const admin = getAdminServiceClient();
+  if (!admin) return [];
+  const { data, error } = await admin
+    .from("plans")
+    .select("id, label, price_shekel, max_members, trial_days, tagline, is_active, sort_order")
+    .order("sort_order", { ascending: true });
+  if (error) return [];
+  return ((data ?? []) as Array<Record<string, unknown>>).map((row) => ({
+    id: String(row.id),
+    label: String(row.label),
+    priceShekel: Number(row.price_shekel ?? 0),
+    maxMembers: Number(row.max_members ?? 1),
+    trialDays: Number(row.trial_days ?? 0),
+    tagline: String(row.tagline ?? ""),
+    isActive: Boolean(row.is_active),
+    sortOrder: Number(row.sort_order ?? 100)
+  }));
 }
 
 export type AdminOverviewResult =
@@ -109,7 +142,7 @@ export async function fetchAdminOverview(): Promise<AdminOverviewResult> {
     };
   }
 
-  const [businessesRes, membersRes, subsRes, profilesRes, usersRes] =
+  const [businessesRes, membersRes, subsRes, profilesRes, usersRes, plansRes, activeSubsRes] =
     await Promise.all([
       admin
         .from("businesses")
@@ -122,7 +155,16 @@ export async function fetchAdminOverview(): Promise<AdminOverviewResult> {
         .from("subscriptions")
         .select("id, business_id, plan, status, requested_by, requested_at"),
       admin.from("profiles").select("id, full_name"),
-      admin.auth.admin.listUsers({ perPage: 200 })
+      admin.auth.admin.listUsers({ perPage: 200 }),
+      admin
+        .from("plans")
+        .select("id, label, price_shekel, max_members, trial_days, tagline, is_active, sort_order")
+        .order("sort_order", { ascending: true }),
+      admin
+        .from("subscriptions")
+        .select("business_id, plan, base_price, monthly_price, discount_percent, period_end")
+        .eq("status", "active")
+        .order("updated_at", { ascending: false })
     ]);
 
   if (businessesRes.error) {
@@ -225,5 +267,34 @@ export async function fetchAdminOverview(): Promise<AdminOverviewResult> {
     }))
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 
-  return { ok: true, overview: { businesses: rows, requests, users } };
+  const plans: PlanRecord[] = ((plansRes.data ?? []) as Array<Record<string, unknown>>).map(
+    (row) => ({
+      id: String(row.id),
+      label: String(row.label),
+      priceShekel: Number(row.price_shekel ?? 0),
+      maxMembers: Number(row.max_members ?? 1),
+      trialDays: Number(row.trial_days ?? 0),
+      tagline: String(row.tagline ?? ""),
+      isActive: Boolean(row.is_active),
+      sortOrder: Number(row.sort_order ?? 100)
+    })
+  );
+
+  const activeSubscriptions: Record<string, AdminActiveSubscription> = {};
+  for (const row of (activeSubsRes.data ?? []) as Array<Record<string, unknown>>) {
+    const bid = String(row.business_id ?? "");
+    if (!bid || activeSubscriptions[bid]) continue;
+    activeSubscriptions[bid] = {
+      plan: String(row.plan ?? ""),
+      monthlyPrice: row.monthly_price === null || row.monthly_price === undefined ? null : Number(row.monthly_price),
+      basePrice: row.base_price === null || row.base_price === undefined ? null : Number(row.base_price),
+      discountPercent: Number(row.discount_percent ?? 0),
+      periodEnd: (row.period_end as string | null) ?? null
+    };
+  }
+
+  return {
+    ok: true,
+    overview: { businesses: rows, requests, users, plans, activeSubscriptions }
+  };
 }

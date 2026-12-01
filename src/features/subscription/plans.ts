@@ -51,6 +51,57 @@ export function isPaidPlanId(value: string): value is PaidPlanId {
   return (PAID_PLAN_IDS as readonly string[]).includes(value);
 }
 
+export interface PlanRecord {
+  id: string;
+  label: string;
+  priceShekel: number;
+  maxMembers: number;
+  trialDays: number;
+  tagline: string;
+  isActive: boolean;
+  sortOrder: number;
+}
+
+export function planLabelFor(planId: string, catalog: PlanRecord[] = []): string {
+  const fromCatalog = catalog.find((plan) => plan.id === planId);
+  if (fromCatalog) return fromCatalog.label;
+  const fallback = (PLANS as Record<string, PlanInfo | undefined>)[planId];
+  return fallback?.label ?? planId;
+}
+
+export function maxMembersForId(planId: string, catalog: PlanRecord[] = []): number {
+  const fromCatalog = catalog.find((plan) => plan.id === planId);
+  if (fromCatalog) return fromCatalog.maxMembers;
+  const fallback = (PLANS as Record<string, PlanInfo | undefined>)[planId];
+  return fallback?.maxMembers ?? 1;
+}
+
+export function paidPlanCatalog(catalog: PlanRecord[]): PlanRecord[] {
+  return catalog
+    .filter((plan) => plan.isActive && plan.priceShekel > 0)
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label, "ar"));
+}
+
+export function computeEffectivePlanWithCatalog(
+  plan: string,
+  subscriptionStatus: string,
+  trialEndsAt: string | null,
+  catalog: PlanRecord[]
+): string {
+  const trialActive =
+    subscriptionStatus === "trialing" &&
+    trialEndsAt !== null &&
+    Date.parse(trialEndsAt) > Date.now();
+  if (trialActive) return "pro";
+  if (
+    subscriptionStatus === "active" &&
+    (catalog.some((entry) => entry.id === plan) || isPaidPlanId(plan))
+  ) {
+    return plan;
+  }
+  return "free";
+}
+
 export interface SubscriptionSnapshot {
   subscriptionStatus: "trialing" | "active" | "past_due" | "canceled";
   trialEndsAt: string | null;

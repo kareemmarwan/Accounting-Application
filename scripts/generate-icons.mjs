@@ -1,130 +1,83 @@
-import { deflateSync } from "node:zlib";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import sharp from "sharp";
 
-const CRC_TABLE = new Int32Array(256);
-for (let n = 0; n < 256; n++) {
-  let c = n;
-  for (let k = 0; k < 8; k++) {
-    c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-  }
-  CRC_TABLE[n] = c;
-}
-
-function crc32(buf) {
-  let crc = -1;
-  for (let i = 0; i < buf.length; i++) {
-    crc = (crc >>> 8) ^ CRC_TABLE[(crc ^ buf[i]) & 0xff];
-  }
-  return (crc ^ -1) >>> 0;
-}
-
-function chunk(type, data) {
-  const typeBytes = Buffer.from(type, "ascii");
-  const length = Buffer.alloc(4);
-  length.writeUInt32BE(data.length, 0);
-  const crcInput = Buffer.concat([typeBytes, data]);
-  const crc = Buffer.alloc(4);
-  crc.writeUInt32BE(crc32(crcInput), 0);
-  return Buffer.concat([length, typeBytes, data, crc]);
-}
-
-function encodePng(width, height, pixels) {
-  const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(width, 0);
-  ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8;
-  ihdr[9] = 6;
-  ihdr[10] = 0;
-  ihdr[11] = 0;
-  ihdr[12] = 0;
-
-  const raw = Buffer.alloc(height * (width * 4 + 1));
-  for (let y = 0; y < height; y++) {
-    const rowStart = y * (width * 4 + 1);
-    raw[rowStart] = 0;
-    for (let x = 0; x < width; x++) {
-      const [r, g, b, a] = pixels(x, y);
-      const offset = rowStart + 1 + x * 4;
-      raw[offset] = r;
-      raw[offset + 1] = g;
-      raw[offset + 2] = b;
-      raw[offset + 3] = a;
-    }
-  }
-
-  return Buffer.concat([
-    signature,
-    chunk("IHDR", ihdr),
-    chunk("IDAT", deflateSync(raw, { level: 9 })),
-    chunk("IEND", Buffer.alloc(0))
-  ]);
-}
-
-const GREEN = [22, 163, 74, 255];
-const WHITE = [255, 255, 255, 255];
-const CLEAR = [0, 0, 0, 0];
-
-function insideRoundedRect(x, y, size, rx) {
-  const cx = Math.min(x, size - 1 - x);
-  const cy = Math.min(y, size - 1 - y);
-  if (cx >= rx || cy >= rx) return true;
-  const dx = rx - cx;
-  const dy = rx - cy;
-  return dx * dx + dy * dy <= rx * rx;
-}
-
-function drawAny(size) {
-  const rx = Math.round(size * 0.22);
-  const bars = [
-    { y: 0.32, w: 0.52, h: 0.09 },
-    { y: 0.5, w: 0.4, h: 0.09 },
-    { y: 0.68, w: 0.28, h: 0.09 }
-  ];
-  return encodePng(size, size, (x, y) => {
-    if (!insideRoundedRect(x, y, size, rx)) return CLEAR;
-    for (const bar of bars) {
-      const barH = Math.round(size * bar.h);
-      const barW = Math.round(size * bar.w);
-      const barY = Math.round(size * bar.y);
-      const startX = Math.round((size - barW) / 2);
-      if (Math.abs(y - barY) <= barH / 2 && x >= startX && x < startX + barW) {
-        return WHITE;
-      }
-    }
-    return GREEN;
-  });
-}
-
-function drawMaskable(size) {
-  const bars = [
-    { y: 0.35, w: 0.6, h: 0.1 },
-    { y: 0.52, w: 0.46, h: 0.1 },
-    { y: 0.69, w: 0.32, h: 0.1 }
-  ];
-  return encodePng(size, size, (x, y) => {
-    for (const bar of bars) {
-      const barH = Math.round(size * bar.h);
-      const barW = Math.round(size * bar.w);
-      const barY = Math.round(size * bar.y);
-      const startX = Math.round((size - barW) / 2);
-      if (Math.abs(y - barY) <= barH / 2 && x >= startX && x < startX + barW) {
-        return WHITE;
-      }
-    }
-    return GREEN;
-  });
-}
-
+const SOURCE = join(process.cwd(), "public", "icons", "icon.png");
 const outDir = join(process.cwd(), "public", "icons");
 mkdirSync(outDir, { recursive: true });
 
-for (const size of [192, 512]) {
-  writeFileSync(join(outDir, `icon-${size}.png`), drawAny(size));
-  writeFileSync(join(outDir, `icon-maskable-${size}.png`), drawMaskable(size));
+const master = sharp(SOURCE);
+
+const meta = await master.metadata();
+if (!meta.width || !meta.height) {
+  throw new Error("icon.png غير صالح — لا يمكن قراءة أبعاده");
+}
+if (meta.width !== meta.height) {
+  throw new Error("icon.png يجب أن يكون مربعاً");
 }
 
-writeFileSync(join(outDir, "icon-512.png"), drawAny(512));
-console.log("icons generated in public/icons");
+async function writeAny(size) {
+  const buf = await sharp(SOURCE)
+    .resize(size, size, { fit: "cover", position: "centre" })
+    .png({ compressionLevel: 9 })
+    .toBuffer();
+  writeFileSync(join(outDir, `icon-${size}.png`), buf);
+}
+
+async function edgeBackground() {
+  const { data, info } = await sharp(SOURCE)
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const { width, height, channels } = info;
+  const sample = (x, y) => {
+    const i = (y * width + x) * channels;
+    return [data[i], data[i + 1], data[i + 2]];
+  };
+  const points = [
+    sample(0, 0),
+    sample(width - 1, 0),
+    sample(0, height - 1),
+    sample(width - 1, height - 1),
+    sample(Math.floor(width / 2), 0),
+    sample(0, Math.floor(height / 2)),
+    sample(width - 1, Math.floor(height / 2)),
+    sample(Math.floor(width / 2), height - 1)
+  ];
+  const sum = points.reduce((acc, [r, g, b]) => [acc[0] + r, acc[1] + g, acc[2] + b], [0, 0, 0]);
+  return sum.map((v) => Math.round(v / points.length));
+}
+
+async function writeMaskable(size) {
+  const safeRatio = 0.8;
+  const inner = Math.round(size * safeRatio);
+  const buf = await sharp(SOURCE)
+    .resize(inner, inner, { fit: "cover", position: "centre" })
+    .png()
+    .toBuffer();
+  const [r, g, b] = await edgeBackground();
+  const composed = await sharp({
+    create: { width: size, height: size, channels: 4, background: { r, g, b, alpha: 1 } }
+  })
+    .composite([{ input: buf, gravity: "centre" }])
+    .png({ compressionLevel: 9 })
+    .toBuffer();
+  writeFileSync(join(outDir, `icon-maskable-${size}.png`), composed);
+}
+
+async function writeFavicon(size) {
+  const buf = await sharp(SOURCE)
+    .resize(size, size, { fit: "cover", position: "centre" })
+    .png({ compressionLevel: 9 })
+    .toBuffer();
+  writeFileSync(join(outDir, `favicon-${size}.png`), buf);
+}
+
+for (const size of [192, 512]) {
+  await writeAny(size);
+  await writeMaskable(size);
+}
+for (const size of [32, 180]) {
+  await writeFavicon(size);
+}
+
+console.log("تم توليد الأيقونات من icon.png في public/icons");

@@ -1,16 +1,47 @@
 import { getSupabaseServerClient } from "@/core/supabase/server";
 import { safeQuery } from "@/core/supabase/safe-query";
 import { withTtlCache } from "@/core/cache/server-memory";
-import { computeEffectivePlan, maxMembersFor } from "@/features/subscription/plans";
+import {
+  computeEffectivePlan,
+  maxMembersFor,
+  planLabelFor,
+  type PlanRecord
+} from "@/features/subscription/plans";
 
 export interface SubscriptionBannerInfo {
   plan: string;
+  planLabel: string;
   subscriptionStatus: string;
   trialEndsAt: string | null;
   effectivePlan: string;
   maxMembers: number;
   trialDaysLeft: number;
   inTrial: boolean;
+}
+
+const PLAN_CATALOG_TTL_MS = 300_000;
+
+async function loadPlanCatalog(): Promise<PlanRecord[]> {
+  const supabase = getSupabaseServerClient();
+  if (!supabase) return [];
+  const result = await withTtlCache("plans-catalog", PLAN_CATALOG_TTL_MS, async () => {
+    const { data, error } = await supabase
+      .from("plans")
+      .select("id, label, price_shekel, max_members, trial_days, tagline, is_active, sort_order")
+      .order("sort_order", { ascending: true });
+    if (error) return [] as PlanRecord[];
+    return ((data ?? []) as Array<Record<string, unknown>>).map((row) => ({
+      id: String(row.id),
+      label: String(row.label),
+      priceShekel: Number(row.price_shekel ?? 0),
+      maxMembers: Number(row.max_members ?? 1),
+      trialDays: Number(row.trial_days ?? 0),
+      tagline: String(row.tagline ?? ""),
+      isActive: Boolean(row.is_active),
+      sortOrder: Number(row.sort_order ?? 100)
+    }));
+  });
+  return result;
 }
 
 export type NavRole = "owner" | "manager" | "accountant" | "employee" | null;
@@ -33,7 +64,7 @@ async function computeAppShellData(
     return { role: null, subscription: null, isAdmin: false, hasBusiness: false };
   }
 
-  const [adminRes, membershipRes, businessRes] = await Promise.all([
+  const [adminRes, membershipRes, businessRes, plans] = await Promise.all([
     safeQuery(
       () =>
         supabase
@@ -65,7 +96,8 @@ async function computeAppShellData(
               .maybeSingle(),
           null
         )
-      : Promise.resolve(null)
+      : Promise.resolve(null),
+    loadPlanCatalog()
   ]);
 
   let role: NavRole = null;
@@ -99,6 +131,7 @@ async function computeAppShellData(
     );
     subscription = {
       plan: row.plan ?? "free",
+      planLabel: planLabelFor(row.plan ?? "free", plans),
       subscriptionStatus,
       trialEndsAt,
       effectivePlan,

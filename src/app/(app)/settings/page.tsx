@@ -147,13 +147,7 @@ export default async function SettingsPage() {
               {overview
                 ? overview.inTrial
                   ? `تجربة مجانية (${overview.trialDaysLeft} يوم)`
-                  : overview.effectivePlan === "free"
-                    ? "مجانية"
-                    : overview.effectivePlan === "basic"
-                      ? "أساسية"
-                      : overview.effectivePlan === "business"
-                        ? "متعددة المشاريع"
-                        : "احترافية"
+                  : overview.planLabel
                 : activeBusiness?.plan}
             </dd>
           </div>

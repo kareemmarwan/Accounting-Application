@@ -148,15 +148,15 @@ export function AppShell({
         {subscription && (
           <div className="border-t border-border p-3">
             <div className="rounded-xl bg-muted-foreground/5 p-3 text-xs">
-              <p className="flex items-center gap-1.5 font-bold">
-                <Crown
-                  className={`h-3.5 w-3.5 ${
-                    subscription.effectivePlan === "free" ? "text-muted" : "text-warning"
-                  }`}
-                  aria-hidden
-                />
-                الخطة: {PLAN_NAMES[subscription.effectivePlan] ?? subscription.effectivePlan}
-              </p>
+                  <p className="flex items-center gap-1.5 font-bold">
+                    <Crown
+                      className={`h-3.5 w-3.5 ${
+                        subscription.effectivePlan === "free" ? "text-muted" : "text-warning"
+                      }`}
+                      aria-hidden
+                    />
+                    الخطة: {subscription.planLabel ?? PLAN_NAMES[subscription.effectivePlan] ?? subscription.effectivePlan}
+                  </p>
               {subscription.inTrial ? (
                 <p className="mt-1 text-muted">
                   متبقٍ {subscription.trialDaysLeft} يوم —{" "}

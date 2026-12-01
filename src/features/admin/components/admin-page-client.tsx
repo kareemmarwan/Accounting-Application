@@ -6,6 +6,8 @@ import {
   Ban,
   CalendarPlus,
   Check,
+  Pencil,
+  Plus,
   ShieldCheck,
   Trash2,
   X
@@ -16,7 +18,9 @@ import {
   adminDeleteBusiness,
   adminDeleteUser,
   adminExtendTrial,
-  adminRejectRequest
+  adminRejectRequest,
+  adminTogglePlan,
+  adminUpsertPlan
 } from "@/features/admin/server/actions";
 import type {
   AdminBusinessRow,
@@ -26,9 +30,8 @@ import type {
 import { Modal } from "@/components/ui/modal";
 import {
   computeEffectivePlan,
-  isPaidPlanId,
-  PLANS,
-  type PaidPlanId
+  planLabelFor,
+  type PlanRecord
 } from "@/features/subscription/plans";
 
 const STATUS_LABELS: Record<string, string> = {
@@ -53,8 +56,8 @@ function formatDate(iso: string | null): string {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
-function planLabel(plan: string): string {
-  return PLANS[plan as keyof typeof PLANS]?.label ?? plan;
+function planLabel(plan: string, catalog: PlanRecord[]): string {
+  return planLabelFor(plan, catalog);
 }
 
 function trialDaysLeft(trialEndsAt: string | null): number {
@@ -77,6 +80,19 @@ export function AdminPageClient({ overview }: { overview: AdminOverview }) {
   const [userToDelete, setUserToDelete] = useState<AdminUserRow | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const [planModal, setPlanModal] = useState<PlanRecord | "new" | null>(null);
+  const [planForm, setPlanForm] = useState({
+    label: "",
+    priceShekel: "29",
+    maxMembers: "2",
+    trialDays: "0",
+    tagline: "",
+    sortOrder: "100",
+    isActive: true
+  });
+  const [discountChoices, setDiscountChoices] = useState<Record<string, string>>({});
+  const [priceChoices, setPriceChoices] = useState<Record<string, string>>({});
+  const [savingPlan, setSavingPlan] = useState(false);
 
   const deleteConfirmMatches =
     (businessToDelete !== null && deleteConfirm.trim() === businessToDelete.name) ||
@@ -124,10 +140,77 @@ export function AdminPageClient({ overview }: { overview: AdminOverview }) {
     );
   }
 
-  function planFor(businessId: string, fallback: string): PaidPlanId {
+  function planFor(businessId: string, fallback: string): string {
     const chosen = planChoices[businessId];
-    if (chosen && isPaidPlanId(chosen)) return chosen;
-    return isPaidPlanId(fallback) ? fallback : "basic";
+    if (chosen && overview.plans.some((plan) => plan.id === chosen && plan.isActive)) {
+      return chosen;
+    }
+    const fallbackPlan = overview.plans.find(
+      (plan) => plan.id === fallback && plan.isActive
+    );
+    return fallbackPlan?.id ?? overview.plans.find((plan) => plan.isActive)?.id ?? "basic";
+  }
+
+  function discountFor(businessId: string): number {
+    const value = Number(discountChoices[businessId] ?? 0);
+    if (!Number.isFinite(value)) return 0;
+    return Math.min(100, Math.max(0, Math.round(value)));
+  }
+
+  function customPriceFor(businessId: string): number | undefined {
+    const raw = priceChoices[businessId];
+    if (raw === undefined || raw.trim() === "") return undefined;
+    const value = Number(raw);
+    if (!Number.isFinite(value) || value < 0) return undefined;
+    return Math.round(value * 100) / 100;
+  }
+
+  function openPlanModal(plan: PlanRecord | "new"): void {
+    if (plan === "new") {
+      setPlanForm({
+        label: "",
+        priceShekel: "29",
+        maxMembers: "2",
+        trialDays: "0",
+        tagline: "",
+        sortOrder: "100",
+        isActive: true
+      });
+    } else {
+      setPlanForm({
+        label: plan.label,
+        priceShekel: String(plan.priceShekel),
+        maxMembers: String(plan.maxMembers),
+        trialDays: String(plan.trialDays),
+        tagline: plan.tagline,
+        sortOrder: String(plan.sortOrder),
+        isActive: plan.isActive
+      });
+    }
+    setPlanModal(plan);
+  }
+
+  async function savePlan(): Promise<void> {
+    if (planModal === null) return;
+    const editing = planModal !== "new" ? planModal : null;
+    setSavingPlan(true);
+    const result = await adminUpsertPlan({
+      id: editing?.id,
+      label: planForm.label,
+      priceShekel: Number(planForm.priceShekel),
+      maxMembers: Number(planForm.maxMembers),
+      trialDays: Number(planForm.trialDays),
+      tagline: planForm.tagline,
+      sortOrder: Number(planForm.sortOrder),
+      isActive: planForm.isActive
+    });
+    setSavingPlan(false);
+    if (result.ok) {
+      setPlanModal(null);
+      setFeedback({ type: "ok", text: editing ? "تم تعديل الخطة" : "تم إنشاء الخطة" });
+    } else {
+      setFeedback({ type: "err", text: result.error ?? "حدث خطأ غير متوقع" });
+    }
   }
 
   function monthsFor(businessId: string): number {
@@ -184,7 +267,7 @@ export function AdminPageClient({ overview }: { overview: AdminOverview }) {
               <div>
                 <p className="text-sm font-bold">{request.businessName}</p>
                 <p className="text-xs text-muted">
-                  يطلب الخطة {planLabel(request.plan)} — بتاريخ{" "}
+                  يطلب الخطة {planLabel(request.plan, overview.plans)} — بتاريخ{" "}
                   {formatDate(request.requestedAt)}
                   {request.requesterName ? ` — بواسطة ${request.requesterName}` : ""}
                 </p>
@@ -199,7 +282,9 @@ export function AdminPageClient({ overview }: { overview: AdminOverview }) {
                       () =>
                         adminActivateSubscription({
                           businessId: request.businessId,
-                          plan: isPaidPlanId(request.plan) ? request.plan : "basic",
+                          plan: overview.plans.some((plan) => plan.id === request.plan)
+                            ? request.plan
+                            : planFor(request.businessId, request.plan),
                           months: 1,
                           requestId: request.id
                         }),
@@ -231,6 +316,80 @@ export function AdminPageClient({ overview }: { overview: AdminOverview }) {
       </section>
 
       <section className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-sm font-bold">إدارة الخطط</h2>
+          <button type="button" className="btn-primary" onClick={() => openPlanModal("new")}>
+            <Plus className="h-4 w-4" aria-hidden />
+            خطة جديدة
+          </button>
+        </div>
+        {overview.plans.length === 0 ? (
+          <p className="rounded-xl border border-border bg-surface p-3 text-xs text-muted">
+            لا توجد خطط — طبّق تهجيرة 0021 لتفعيل إدارة الخطط
+          </p>
+        ) : (
+          overview.plans.map((plan) => (
+            <div
+              key={plan.id}
+              className="card flex flex-wrap items-center justify-between gap-3 p-4"
+            >
+              <div>
+                <p className="text-sm font-bold">
+                  {plan.label}{" "}
+                  {!plan.isActive && (
+                    <span className="rounded-full border border-border bg-muted/10 px-2 py-0.5 text-[10px] font-bold text-muted">
+                      معطّلة
+                    </span>
+                  )}
+                </p>
+                <p className="text-xs text-muted" dir="ltr">
+                  {plan.id}
+                </p>
+                <p className="mt-1 flex flex-wrap gap-3 text-xs text-muted">
+                  <span>
+                    السعر: <b className="text-foreground">{plan.priceShekel}₪</b> شهرياً
+                  </span>
+                  <span>
+                    الأعضاء: <b className="text-foreground">{plan.maxMembers}</b>
+                  </span>
+                  {plan.trialDays > 0 && (
+                    <span>
+                      تجربة: <b className="text-foreground">{plan.trialDays}</b> يوم
+                    </span>
+                  )}
+                  {plan.tagline && <span>{plan.tagline}</span>}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  className="btn-outline"
+                  onClick={() => openPlanModal(plan)}
+                >
+                  <Pencil className="h-4 w-4" aria-hidden />
+                  تعديل
+                </button>
+                <button
+                  type="button"
+                  className={`btn-outline ${plan.isActive ? "text-danger" : "text-primary"}`}
+                  disabled={busy}
+                  onClick={() =>
+                    run(
+                      () =>
+                        adminTogglePlan({ planId: plan.id, isActive: !plan.isActive }),
+                      plan.isActive ? "تم تعطيل الخطة" : "تم تنشيط الخطة"
+                    )
+                  }
+                >
+                  {plan.isActive ? "تعطيل" : "تنشيط"}
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </section>
+
+      <section className="space-y-3">
         <h2 className="text-sm font-bold">كل المشاريع</h2>
         {overview.businesses.map((business) => {
           const effectivePlan = computeEffectivePlan(
@@ -241,6 +400,8 @@ export function AdminPageClient({ overview }: { overview: AdminOverview }) {
           const pendingRequest = requestsByBusiness.get(business.id);
           const planChoice = planFor(business.id, business.plan);
           const daysLeft = trialDaysLeft(business.trialEndsAt);
+          const activeSub = overview.activeSubscriptions[business.id];
+          const selectablePlans = overview.plans.filter((plan) => plan.isActive);
 
           return (
             <div key={business.id} className="card p-4">
@@ -268,7 +429,9 @@ export function AdminPageClient({ overview }: { overview: AdminOverview }) {
               <div className="mt-3 grid grid-cols-2 gap-1 text-xs text-muted sm:grid-cols-4">
                 <span>
                   الخطة الفعّالة:{" "}
-                  <b className="text-foreground">{planLabel(effectivePlan)}</b>
+                  <b className="text-foreground">
+                    {planLabel(effectivePlan, overview.plans)}
+                  </b>
                 </span>
                 <span>
                   الأعضاء:{" "}
@@ -280,7 +443,20 @@ export function AdminPageClient({ overview }: { overview: AdminOverview }) {
 
               {pendingRequest && (
                 <p className="mt-3 rounded-xl border border-warning/40 bg-warning/10 p-2 text-xs text-warning">
-                  طلب ترقية معلق إلى {planLabel(pendingRequest.plan)}
+                  طلب ترقية معلق إلى {planLabel(pendingRequest.plan, overview.plans)}
+                </p>
+              )}
+
+              {activeSub && (
+                <p className="mt-3 rounded-xl border border-primary/40 bg-primary-50 p-2 text-xs text-primary-800">
+                  اشتراك فعّال: {planLabel(activeSub.plan, overview.plans)}
+                  {activeSub.monthlyPrice !== null
+                    ? ` — ${activeSub.monthlyPrice}₪ شهرياً`
+                    : ""}
+                  {activeSub.discountPercent > 0
+                    ? ` (خصم ${activeSub.discountPercent}%)`
+                    : ""}
+                  {activeSub.periodEnd ? ` — حتى ${formatDate(activeSub.periodEnd)}` : ""}
                 </p>
               )}
 
@@ -290,9 +466,9 @@ export function AdminPageClient({ overview }: { overview: AdminOverview }) {
                 </label>
                 <select
                   id={`plan-${business.id}`}
-                  className={`${inputClass} w-36`}
+                  className={`${inputClass} w-40`}
                   value={planChoice}
-                  disabled={busy}
+                  disabled={busy || selectablePlans.length === 0}
                   onChange={(event) =>
                     setPlanChoices((prev) => ({
                       ...prev,
@@ -300,9 +476,9 @@ export function AdminPageClient({ overview }: { overview: AdminOverview }) {
                     }))
                   }
                 >
-                  {(["basic", "pro", "business"] as const).map((plan) => (
-                    <option key={plan} value={plan}>
-                      {PLANS[plan].label} — {PLANS[plan].priceShekel}₪
+                  {selectablePlans.map((plan) => (
+                    <option key={plan.id} value={plan.id}>
+                      {plan.label} — {plan.priceShekel}₪
                     </option>
                   ))}
                 </select>
@@ -325,6 +501,46 @@ export function AdminPageClient({ overview }: { overview: AdminOverview }) {
                     }))
                   }
                 />
+                <label className="sr-only" htmlFor={`discount-${business.id}`}>
+                  نسبة الخصم
+                </label>
+                <input
+                  id={`discount-${business.id}`}
+                  type="number"
+                  dir="ltr"
+                  min={0}
+                  max={100}
+                  placeholder="خصم %"
+                  className={`${inputClass} num w-20`}
+                  value={discountChoices[business.id] ?? ""}
+                  disabled={busy}
+                  onChange={(event) =>
+                    setDiscountChoices((prev) => ({
+                      ...prev,
+                      [business.id]: event.target.value
+                    }))
+                  }
+                />
+                <label className="sr-only" htmlFor={`price-${business.id}`}>
+                  سعر مخصص شهرياً
+                </label>
+                <input
+                  id={`price-${business.id}`}
+                  type="number"
+                  dir="ltr"
+                  min={0}
+                  step="0.01"
+                  placeholder="سعر مخصص ₪"
+                  className={`${inputClass} num w-24`}
+                  value={priceChoices[business.id] ?? ""}
+                  disabled={busy}
+                  onChange={(event) =>
+                    setPriceChoices((prev) => ({
+                      ...prev,
+                      [business.id]: event.target.value
+                    }))
+                  }
+                />
                 <button
                   type="button"
                   disabled={busy}
@@ -336,9 +552,11 @@ export function AdminPageClient({ overview }: { overview: AdminOverview }) {
                           businessId: business.id,
                           plan: planChoice,
                           months: monthsFor(business.id),
-                          requestId: pendingRequest?.id ?? null
+                          requestId: pendingRequest?.id ?? null,
+                          discountPercent: discountFor(business.id),
+                          monthlyPrice: customPriceFor(business.id)
                         }),
-                      `تم تفعيل ${planLabel(planChoice)} لـ${monthsFor(business.id)} شهر`
+                      `تم تفعيل ${planLabel(planChoice, overview.plans)} لـ${monthsFor(business.id)} شهر`
                     )
                   }
                 >
@@ -440,6 +658,151 @@ export function AdminPageClient({ overview }: { overview: AdminOverview }) {
           ))
         )}
       </section>
+
+      <Modal
+        open={planModal !== null}
+        onClose={() => setPlanModal(null)}
+        label={planModal === "new" ? "خطة جديدة" : "تعديل الخطة"}
+        size="sm"
+      >
+        <div className="space-y-4">
+          <h3 className="text-sm font-bold">
+            {planModal !== null && planModal !== "new"
+              ? `تعديل الخطة: ${planModal.label}`
+              : "خطة اشتراك جديدة"}
+          </h3>
+          <div className="space-y-3">
+            <div>
+              <label className="text-xs font-medium" htmlFor="plan-label">
+                اسم الخطة
+              </label>
+              <input
+                id="plan-label"
+                type="text"
+                className={`${inputClass} mt-1 w-full`}
+                value={planForm.label}
+                onChange={(event) =>
+                  setPlanForm((prev) => ({ ...prev, label: event.target.value }))
+                }
+                autoComplete="off"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-xs font-medium" htmlFor="plan-price">
+                  السعر شهرياً (₪)
+                </label>
+                <input
+                  id="plan-price"
+                  type="number"
+                  dir="ltr"
+                  min={0}
+                  step="0.01"
+                  className={`${inputClass} num mt-1 w-full`}
+                  value={planForm.priceShekel}
+                  onChange={(event) =>
+                    setPlanForm((prev) => ({ ...prev, priceShekel: event.target.value }))
+                  }
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium" htmlFor="plan-members">
+                  الحد الأقصى للأعضاء
+                </label>
+                <input
+                  id="plan-members"
+                  type="number"
+                  dir="ltr"
+                  min={1}
+                  max={200}
+                  className={`${inputClass} num mt-1 w-full`}
+                  value={planForm.maxMembers}
+                  onChange={(event) =>
+                    setPlanForm((prev) => ({ ...prev, maxMembers: event.target.value }))
+                  }
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium" htmlFor="plan-trial">
+                  أيام التجربة
+                </label>
+                <input
+                  id="plan-trial"
+                  type="number"
+                  dir="ltr"
+                  min={0}
+                  max={365}
+                  className={`${inputClass} num mt-1 w-full`}
+                  value={planForm.trialDays}
+                  onChange={(event) =>
+                    setPlanForm((prev) => ({ ...prev, trialDays: event.target.value }))
+                  }
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium" htmlFor="plan-sort">
+                  ترتيب العرض
+                </label>
+                <input
+                  id="plan-sort"
+                  type="number"
+                  dir="ltr"
+                  min={0}
+                  max={9999}
+                  className={`${inputClass} num mt-1 w-full`}
+                  value={planForm.sortOrder}
+                  onChange={(event) =>
+                    setPlanForm((prev) => ({ ...prev, sortOrder: event.target.value }))
+                  }
+                />
+              </div>
+            </div>
+            <div>
+              <label className="text-xs font-medium" htmlFor="plan-tagline">
+                وصف مختصر
+              </label>
+              <input
+                id="plan-tagline"
+                type="text"
+                className={`${inputClass} mt-1 w-full`}
+                value={planForm.tagline}
+                onChange={(event) =>
+                  setPlanForm((prev) => ({ ...prev, tagline: event.target.value }))
+                }
+                autoComplete="off"
+              />
+            </div>
+            <label className="flex items-center gap-2 text-xs font-medium">
+              <input
+                type="checkbox"
+                checked={planForm.isActive}
+                onChange={(event) =>
+                  setPlanForm((prev) => ({ ...prev, isActive: event.target.checked }))
+                }
+              />
+              خطة متاحة للاشتراك
+            </label>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={savingPlan || planForm.label.trim().length < 2}
+              className="btn-primary flex-1"
+              onClick={() => void savePlan()}
+            >
+              {savingPlan ? "جارٍ الحفظ..." : planModal === "new" ? "إنشاء الخطة" : "حفظ التعديلات"}
+            </button>
+            <button
+              type="button"
+              className="btn-outline"
+              disabled={savingPlan}
+              onClick={() => setPlanModal(null)}
+            >
+              إلغاء
+            </button>
+          </div>
+        </div>
+      </Modal>
 
       <Modal
         open={businessToDelete !== null}
