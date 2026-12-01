@@ -89,7 +89,7 @@ export function LoginForm({ nextPath }: { nextPath?: string }) {
           <label htmlFor="password" className="block text-sm font-medium">
             كلمة المرور
           </label>
-          <div className="relative">
+          <div className="relative" dir="ltr">
             <input
               id="password"
               type={showPassword ? "text" : "password"}

@@ -134,7 +134,7 @@ export function RegisterForm() {
           <label htmlFor="password" className="block text-sm font-medium">
             كلمة المرور
           </label>
-          <div className="relative">
+          <div className="relative" dir="ltr">
             <input
               id="password"
               type={showPassword ? "text" : "password"}
@@ -167,16 +167,30 @@ export function RegisterForm() {
           <label htmlFor="confirmPassword" className="block text-sm font-medium">
             تأكيد كلمة المرور
           </label>
-          <input
-            id="confirmPassword"
-            type={showPassword ? "text" : "password"}
-            dir="ltr"
-            autoComplete="new-password"
-            placeholder="••••••••"
-            className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20"
-            aria-invalid={Boolean(errors.confirmPassword)}
-            {...register("confirmPassword")}
-          />
+          <div className="relative" dir="ltr">
+            <input
+              id="confirmPassword"
+              type={showPassword ? "text" : "password"}
+              dir="ltr"
+              autoComplete="new-password"
+              placeholder="••••••••"
+              className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 pe-10 text-sm outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20"
+              aria-invalid={Boolean(errors.confirmPassword)}
+              {...register("confirmPassword")}
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((value) => !value)}
+              className="absolute inset-y-0 end-2 flex items-center px-2 text-muted hover:text-foreground"
+              aria-label={showPassword ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
+            >
+              {showPassword ? (
+                <EyeOff className="h-4 w-4" aria-hidden />
+              ) : (
+                <Eye className="h-4 w-4" aria-hidden />
+              )}
+            </button>
+          </div>
           {errors.confirmPassword && (
             <p className="text-xs text-danger">
               {errors.confirmPassword.message}
