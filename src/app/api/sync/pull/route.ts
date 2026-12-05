@@ -31,6 +31,10 @@ const PULL_TABLES = [
 
 const PAGE_SIZE = 500;
 
+function isSessionError(message: string): boolean {
+  return /jwt|expired|invalid claim|unauthorized|401/i.test(message);
+}
+
 export async function POST(request: Request) {
   const user = await getSessionUser();
   if (!user) {
@@ -68,6 +72,12 @@ export async function POST(request: Request) {
     .eq("user_id", user.id);
 
   if (membershipsError) {
+    if (isSessionError(membershipsError.message)) {
+      return NextResponse.json(
+        { ok: false, error: "انتهت الجلسة — سجّل الدخول" },
+        { status: 401 }
+      );
+    }
     return NextResponse.json(
       { ok: false, error: `تعذر سحب المشاريع: ${membershipsError.message}` },
       { status: 500 }
@@ -92,6 +102,12 @@ export async function POST(request: Request) {
       .limit(PAGE_SIZE);
 
     if (businessError) {
+      if (isSessionError(businessError.message)) {
+        return NextResponse.json(
+          { ok: false, error: "انتهت الجلسة — سجّل الدخول" },
+          { status: 401 }
+        );
+      }
       return NextResponse.json(
         { ok: false, error: `تعذر سحب businesses: ${businessError.message}` },
         { status: 500 }
@@ -115,6 +131,12 @@ export async function POST(request: Request) {
 
       const { data, error } = await query;
       if (error) {
+        if (isSessionError(error.message)) {
+          return NextResponse.json(
+            { ok: false, error: "انتهت الجلسة — سجّل الدخول" },
+            { status: 401 }
+          );
+        }
         return NextResponse.json(
           { ok: false, error: `تعذر سحب ${table}: ${error.message}` },
           { status: 500 }

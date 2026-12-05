@@ -171,7 +171,7 @@ create type sync_state          as enum ('pending','syncing','synced','failed','
 
 ### 2.12 journal_entries & journal_entry_lines
 **journal_entries:** `id, business_id, entry_number (JE-…), occurred_at, description, source_type entry_source, source_id uuid, status ('posted'), reversal_of_entry_id uuid null, created_by, timestamps`.
-**journal_entry_lines:** `id, entry_id FK, gl_account_code text not null, debit numeric(14,2) default 0, credit numeric(14,2) default 0, financial_account_id uuid null, party_type text null ('customer'|'supplier'), party_id uuid null, description`.
+**journal_entry_lines:** `id, entry_id FK, gl_account_code text not null, debit numeric(14,2) default 0, credit numeric(14,2) default 0, financial_account_id uuid null, party_type text null ('customer'|'supplier'), party_id uuid null, description, updated_at timestamptz not null default now() (migration 0022 — مطلوب لمسار pull الذي يفرز به؛ backfill من توقيت القيد الأب)`.
 
 - **Trigger `assert_balanced_entry`:** يرفض أي entry مجموع مدينه ≠ مجموع دائنه أو سطراً بكل من debit وcredit أو بسعر صفر.
 - كل قيد مالي مرتبط بعملية مصدر — لا قيود يدوية معلقة في v1 (تصحيح عبر reversal).

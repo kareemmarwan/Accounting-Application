@@ -31,6 +31,10 @@ export const dynamic = "force-dynamic";
 
 const bidSchema = z.string().uuid();
 
+function isSessionError(message: string): boolean {
+  return /jwt|expired|invalid claim|unauthorized|401/i.test(message);
+}
+
 function validatePayload(
   opType: string,
   payload: unknown
@@ -160,6 +164,12 @@ export async function POST(request: Request) {
       });
 
       if (error) {
+        if (isSessionError(error.message)) {
+          return NextResponse.json(
+            { ok: false, error: "انتهت الجلسة — سجّل الدخول" },
+            { status: 401 }
+          );
+        }
         const isDuplicate = /DUPLICATE/i.test(error.message);
         results.push({
           clientOpId,

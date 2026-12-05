@@ -20,6 +20,7 @@ import {
   X
 } from "lucide-react";
 import { ConnectionStatus } from "@/components/connection-status";
+import { BrandLogo } from "@/components/brand-logo";
 import { InstallAppButton } from "@/components/install-app-button";
 import { BottomNav } from "@/components/layout/bottom-nav";
 import { HeaderUser } from "@/components/layout/header-user";
@@ -104,11 +105,11 @@ export function AppShell({
     <div className="flex min-h-screen flex-1">
       <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-l border-border bg-surface md:flex">
         <div className="flex items-center gap-3 border-b border-border px-5 py-4">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-            <LayoutDashboard className="h-5 w-5" aria-hidden />
-          </span>
+          <BrandLogo size={36} />
           <div>
-            <p className="text-sm font-bold leading-tight">المساعد المالي</p>
+            <p className="text-sm font-bold leading-tight" dir="ltr">
+              FatoraPro
+            </p>
             <p className="text-xs text-muted">إدارة مشروعك المالية</p>
           </div>
         </div>
@@ -203,7 +204,9 @@ export function AppShell({
           </div>
         )}
         <header className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-border bg-surface/95 px-4 py-3 backdrop-blur md:px-6">
-          <span className="text-sm font-bold md:hidden">المساعد المالي</span>
+          <span className="text-sm font-bold md:hidden" dir="ltr">
+            FatoraPro
+          </span>
           <span className="hidden text-sm font-semibold text-muted md:inline">
             {pageTitle}
           </span>

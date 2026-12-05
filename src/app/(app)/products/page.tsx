@@ -5,7 +5,7 @@ import { getActiveBusinessId } from "@/features/business/server/business-context
 import { getAppShellData } from "@/features/business/server/app-shell-data";
 
 export const metadata: Metadata = {
-  title: "المنتجات | المساعد المالي"
+  title: "المنتجات | FatoraPro"
 };
 
 export default async function ProductsPage() {

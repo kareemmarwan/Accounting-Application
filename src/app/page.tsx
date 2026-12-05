@@ -15,6 +15,7 @@ import {
   X
 } from "lucide-react";
 import { LandingGate } from "@/features/landing/landing-gate";
+import { BrandLogo } from "@/components/brand-logo";
 import { InstallAppButton } from "@/components/install-app-button";
 
 type Plan = {
@@ -197,10 +198,7 @@ function landingContent() {
       <header className="sticky top-0 z-40 border-b border-border bg-surface/90 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
           <Link href="/" className="flex items-center gap-2 font-bold text-lg">
-            <span className="inline-flex rounded-xl bg-primary p-2 text-primary-foreground">
-              <Sparkles className="h-5 w-5" aria-hidden />
-            </span>
-            المساعد المالي
+            <BrandLogo size={34} withName nameClass="text-lg font-bold" />
           </Link>
           <nav className="hidden items-center gap-6 text-sm font-medium text-muted md:flex">
             {navLinks.map((link) => (
@@ -449,7 +447,7 @@ function landingContent() {
 
       <footer className="border-t border-border py-8">
         <div className="mx-auto flex max-w-6xl flex-col items-center gap-4 px-4 text-sm text-muted sm:flex-row sm:justify-between">
-          <span>المساعد المالي — مبني للمشاريع الصغيرة في فلسطين</span>
+          <span>FatoraPro — مبني للمشاريع الصغيرة في فلسطين</span>
           <nav className="flex items-center gap-5">
             <a href="#features" className="transition-colors hover:text-foreground">المزايا</a>
             <a href="#pricing" className="transition-colors hover:text-foreground">الأسعار</a>
