@@ -16,7 +16,13 @@ export const attachmentUploadMetaSchema = z.object({
   businessId: z.string().uuid("معرّف غير صالح"),
   attachmentId: z.string().uuid("معرّف غير صالح"),
   entityId: z.string().uuid("معرّف غير صالح"),
-  entityType: z.enum(ATTACHMENT_ENTITY_TYPES, "نوع كيان غير مدعوم"),
+  entityType: z
+    .string()
+    .refine(
+      (value): value is AttachmentEntityType =>
+        (ATTACHMENT_ENTITY_TYPES as readonly string[]).includes(value),
+      "نوع كيان غير مدعوم"
+    ),
   storagePath: z
     .string()
     .regex(

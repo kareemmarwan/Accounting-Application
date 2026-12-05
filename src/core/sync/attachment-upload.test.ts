@@ -58,14 +58,19 @@ describe("uploadPendingAttachments", () => {
   it("يرفع المرفق المعلق ويؤشره متزامناً", async () => {
     const businessId = newId();
     const id = await seedAttachment(businessId);
-    const fetchMock = vi.fn(async () => okResponse());
+    const fetchMock = vi.fn(
+      async (_url: string, _init?: RequestInit) => okResponse()
+    );
     vi.stubGlobal("fetch", fetchMock);
 
     const outcome = await uploadPendingAttachments(businessId);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/attachments/upload");
+    const firstCall = fetchMock.mock.calls[0];
+    if (!firstCall) throw new Error("استدعاء ناقص");
+    const init = firstCall[1];
+    if (!init) throw new Error("استدعاء ناقص");
+    expect(firstCall[0]).toBe("/api/attachments/upload");
     expect(init.method).toBe("POST");
     const form = init.body as FormData;
     expect(form.get("businessId")).toBe(businessId);
@@ -113,7 +118,7 @@ describe("uploadPendingAttachments", () => {
     const businessId = newId();
     const failingId = await seedAttachment(businessId);
     const okId = await seedAttachment(businessId);
-    const fetchMock = vi.fn(async (url: string | URL, init?: RequestInit) => {
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
       const form = init?.body as FormData;
       if (form.get("attachmentId") === failingId) {
         return new Response(JSON.stringify({ error: "Storage غير متاح" }), { status: 502 });
