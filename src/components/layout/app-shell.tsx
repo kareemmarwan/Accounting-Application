@@ -108,7 +108,7 @@ export function AppShell({
           <BrandLogo size={36} />
           <div>
             <p className="text-sm font-bold leading-tight" dir="ltr">
-              FatoraPro
+              Fatora
             </p>
             <p className="text-xs text-muted">إدارة مشروعك المالية</p>
           </div>
@@ -205,7 +205,7 @@ export function AppShell({
         )}
         <header className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-border bg-surface/95 px-4 py-3 backdrop-blur md:px-6">
           <span className="text-sm font-bold md:hidden" dir="ltr">
-            FatoraPro
+            Fatora
           </span>
           <span className="hidden text-sm font-semibold text-muted md:inline">
             {pageTitle}

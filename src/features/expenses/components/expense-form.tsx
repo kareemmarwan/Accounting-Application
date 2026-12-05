@@ -10,6 +10,7 @@ import {
   type ExpenseFormInput
 } from "@/core/validation/expense";
 import { formatCurrency } from "@/lib/format";
+import { isSupportedAttachmentFile } from "@/core/db/attachments";
 import { createExpense } from "@/features/expenses/services/expenses-service";
 import type { FinancialAccountRef } from "@/core/accounting/types";
 import type { LocalExpenseCategory } from "@/core/db/db";
@@ -85,6 +86,12 @@ export function ExpenseForm({
     }
     if (file.size > 10 * 1024 * 1024) {
       setFileError("حجم الملف أكبر من 10 ميغابايت");
+      event.target.value = "";
+      setReceiptFile(null);
+      return;
+    }
+    if (!isSupportedAttachmentFile(file)) {
+      setFileError("نوع الملف غير مدعوم (الصور و PDF فقط)");
       event.target.value = "";
       setReceiptFile(null);
       return;

@@ -7,6 +7,7 @@ import {
   loadSyncMeta,
   saveSyncMeta
 } from "@/core/sync/device";
+import { uploadPendingAttachments } from "@/core/sync/attachment-upload";
 import {
   mapBusinessRow,
   mapCustomerRow,
@@ -652,6 +653,19 @@ export async function syncBusiness(businessId: string | null): Promise<void> {
     const deviceId = await getOrCreateDeviceId(
       businessId ?? BOOTSTRAP_BUSINESS_KEY
     );
+    if (businessId) {
+      const upload = await uploadPendingAttachments(businessId);
+      if (upload.unauthorized) {
+        await refreshCounts();
+        setState({
+          status: "idle",
+          lastError: upload.lastError,
+          sessionExpired: true,
+          lastRunAt: new Date().toISOString()
+        });
+        return;
+      }
+    }
     await pushOutbox(businessId, deviceId);
     await pullDeltas(businessId, deviceId);
     await refreshCounts();

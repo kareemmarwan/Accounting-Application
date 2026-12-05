@@ -4,8 +4,12 @@ import {
   type MusaedDB
 } from "./db";
 import { makeSyncFields, newId } from "./repositories";
+import {
+  MAX_ATTACHMENT_BYTES,
+  isAllowedAttachmentMime
+} from "@/core/validation/attachment";
 
-export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+export { MAX_ATTACHMENT_BYTES };
 
 export class AttachmentTooLargeError extends Error {
   constructor() {
@@ -14,8 +18,15 @@ export class AttachmentTooLargeError extends Error {
   }
 }
 
+export class UnsupportedAttachmentTypeError extends Error {
+  constructor() {
+    super("نوع الملف غير مدعوم (الصور و PDF فقط)");
+    this.name = "UnsupportedAttachmentTypeError";
+  }
+}
+
 export function isSupportedAttachmentFile(file: File): boolean {
-  return file.type.startsWith("image/") || file.type === "application/pdf";
+  return isAllowedAttachmentMime(file.type);
 }
 
 export interface SaveLocalAttachmentInput {
@@ -31,6 +42,9 @@ export async function saveLocalAttachment(
 ): Promise<string> {
   if (fileExceedsLimit(input.file)) {
     throw new AttachmentTooLargeError();
+  }
+  if (!isSupportedAttachmentFile(input.file)) {
+    throw new UnsupportedAttachmentTypeError();
   }
 
   const id = newId();

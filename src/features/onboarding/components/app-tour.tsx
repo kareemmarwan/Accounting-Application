@@ -32,7 +32,7 @@ function buildPlan(role: NavRole | undefined): TourStepDef[] {
   const fullPlan: TourStepDef[] = [
     {
       id: "welcome",
-      title: "أهلاً بك في FatoraPro 🎉",
+      title: "أهلاً بك في Fatora 🎉",
       description:
         "جولة تعليمية سريعة نمرّ فيها معاً على شاشات التطبيق بترتيب العمل الحقيقي: <b>منتجاتك ← الكاشير ← الفواتير ← الديون ← التقارير</b>. اضغط «التالي» وستنتقل معي بين الصفحات وأنا أشرح لك كل زر.",
       roles: EVERYONE

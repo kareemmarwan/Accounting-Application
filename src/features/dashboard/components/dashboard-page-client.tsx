@@ -106,7 +106,7 @@ export function DashboardPageClient() {
           <Store className="h-6 w-6" aria-hidden />
         </div>
         <p className="text-sm leading-relaxed text-muted">
-          مرحباً بك في FatoraPro — أكمل إعداد مشروعك (دقيقة واحدة) لتبدأ
+          مرحباً بك في Fatora — أكمل إعداد مشروعك (دقيقة واحدة) لتبدأ
           تسجيل العمليات محلياً حتى دون إنترنت.
         </p>
         <p className="text-xs leading-relaxed text-muted">

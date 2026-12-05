@@ -15,13 +15,13 @@ export const metadata: Metadata = {
       (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "http://localhost:3000")
   ),
   title: {
-    default: "FatoraPro",
-    template: "%s | FatoraPro"
+    default: "Fatora",
+    template: "%s | Fatora"
   },
   description:
     "مساعد محاسبي ومالي ذكي للمشاريع الصغيرة — يعمل مع الإنترنت وبدونه، ويحوّل عملياتك اليومية إلى تقارير مالية واضحة.",
   manifest: "/manifest.webmanifest",
-  applicationName: "FatoraPro",
+  applicationName: "Fatora",
   other: {
     "mobile-web-app-capable": "yes"
   },
@@ -35,30 +35,30 @@ export const metadata: Metadata = {
   },
   appleWebApp: {
     capable: true,
-    title: "FatoraPro",
+    title: "Fatora",
     statusBarStyle: "default"
   },
   openGraph: {
     type: "website",
     locale: "ar",
-    siteName: "FatoraPro",
-    title: "FatoraPro — محاسبة مشروعك كاملة من هاتفك",
+    siteName: "Fatora",
+    title: "Fatora — محاسبة مشروعك كاملة من هاتفك",
     description:
-      "FatoraPro مساعد محاسبي ذكي للمشاريع الصغيرة: سجّل مبيعاتك بالباركود، تابع ديون عملائك وكشوف حساباتهم، تحكّم في المصروفات والصندوق، وشاهد أرباحك وتقاريرك لحظة بلحظة — كل عملية تُقيَّد محاسبياً بقيد مزدوج متوازن تلقائياً، ويعمل التطبيق حتى دون إنترنت.",
+      "Fatora مساعد محاسبي ذكي للمشاريع الصغيرة: سجّل مبيعاتك بالباركود، تابع ديون عملائك وكشوف حساباتهم، تحكّم في المصروفات والصندوق، وشاهد أرباحك وتقاريرك لحظة بلحظة — كل عملية تُقيَّد محاسبياً بقيد مزدوج متوازن تلقائياً، ويعمل التطبيق حتى دون إنترنت.",
     images: [
       {
         url: "/og-image.png",
         width: 1200,
         height: 630,
-        alt: "FatoraPro — نظام محاسبة ونقاط بيع للمشاريع الصغيرة"
+        alt: "Fatora — نظام محاسبة ونقاط بيع للمشاريع الصغيرة"
       }
     ]
   },
   twitter: {
     card: "summary_large_image",
-    title: "FatoraPro — محاسبة مشروعك كاملة من هاتفك",
+    title: "Fatora — محاسبة مشروعك كاملة من هاتفك",
     description:
-      "FatoraPro مساعد محاسبي ذكي للمشاريع الصغيرة: مبيعات بالباركود، ديون وكشوف حسابات، مصروفات وصندوق، أرباح وتقارير لحظية — بقيد مزدوج تلقائي ويعمل دون إنترنت.",
+      "Fatora مساعد محاسبي ذكي للمشاريع الصغيرة: مبيعات بالباركود، ديون وكشوف حسابات، مصروفات وصندوق، أرباح وتقارير لحظية — بقيد مزدوج تلقائي ويعمل دون إنترنت.",
     images: ["/og-image.png"]
   }
 };

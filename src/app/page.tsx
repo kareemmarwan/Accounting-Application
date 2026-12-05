@@ -220,6 +220,9 @@ function landingContent() {
       </header>
 
       <section className="relative mx-auto flex max-w-6xl flex-col items-center px-4 pb-16 pt-20 text-center sm:pt-28">
+        <div className="mb-8">
+          <BrandLogo size={112} variant="full" />
+        </div>
         <span className="mb-6 inline-flex items-center gap-2 rounded-full border border-primary-200 bg-primary-50 px-4 py-1.5 text-sm font-medium text-primary-700">
           <Rocket className="h-4 w-4" aria-hidden />
           تجربة مجانية 14 يوماً — بدون بطاقة بنكية
@@ -447,7 +450,7 @@ function landingContent() {
 
       <footer className="border-t border-border py-8">
         <div className="mx-auto flex max-w-6xl flex-col items-center gap-4 px-4 text-sm text-muted sm:flex-row sm:justify-between">
-          <span>FatoraPro — مبني للمشاريع الصغيرة في فلسطين</span>
+          <span>Fatora — مبني للمشاريع الصغيرة في فلسطين</span>
           <nav className="flex items-center gap-5">
             <a href="#features" className="transition-colors hover:text-foreground">المزايا</a>
             <a href="#pricing" className="transition-colors hover:text-foreground">الأسعار</a>

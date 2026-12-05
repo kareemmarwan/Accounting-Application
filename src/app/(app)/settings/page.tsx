@@ -243,7 +243,7 @@ export default async function SettingsPage() {
         <div>
           <p className="text-sm font-bold">التطبيق على هاتفك</p>
           <p className="text-xs text-muted">
-            ثبّت FatoraPro كتطبيق مستقل — شاشة كاملة ويعمل دون إنترنت
+            ثبّت Fatora كتطبيق مستقل — شاشة كاملة ويعمل دون إنترنت
           </p>
         </div>
         <InstallAppButton />

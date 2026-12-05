@@ -7,6 +7,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { AlertCircle, Loader2, Plus, ShoppingBag, Trash2 } from "lucide-react";
 import { toMinor, fromMinor } from "@/core/accounting/money";
 import { getDB } from "@/core/db/db";
+import { isSupportedAttachmentFile } from "@/core/db/attachments";
 import { parseQuantityToMilli } from "@/core/validation/product";
 import {
   PAYMENT_METHOD_LABELS,
@@ -177,6 +178,12 @@ export function PurchaseForm({
     }
     if (file.size > 10 * 1024 * 1024) {
       setFileError("حجم الملف أكبر من 10 ميغابايت");
+      event.target.value = "";
+      setReceiptFile(null);
+      return;
+    }
+    if (!isSupportedAttachmentFile(file)) {
+      setFileError("نوع الملف غير مدعوم (الصور و PDF فقط)");
       event.target.value = "";
       setReceiptFile(null);
       return;
